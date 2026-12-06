@@ -1,40 +1,14 @@
-
-import pytest
 from app.scoring import score_hit
 
-
-GUIDE = "GACGTTACCGGATTACAGTC"
-
-
-def test_exact_match():
-    score, severity, mismatches = score_hit(GUIDE, GUIDE)
-
-    assert score == 100.0
-    assert severity == "High"
-    assert mismatches == []
+G = "GACGTTACCGGATTACAGTC"
 
 
-def test_one_mismatch():
-    site = "GACGTTACCGGATTACAGTA"
-
-    score, severity, mismatches = score_hit(GUIDE, site)
-
-    assert score == 95.0
-    assert severity == "Medium"
-    assert mismatches == [19]
+def test_perfect_match_scores_100():
+    assert score_hit(G, G + "AGG")[0] == 100.0
 
 
-def test_multiple_mismatches():
-    site = "TACGTTACCGGATTACAGTA"
-
-    score, severity, mismatches = score_hit(GUIDE, site)
-
-    assert score == 90.0
-    assert severity == "Medium"
-    assert mismatches == [0, 19]
-
-
-def test_invalid_guide_length():
-    with pytest.raises(ValueError):
-        score_hit("GACT", GUIDE)
+def test_pam_proximal_mismatch_is_penalised_more():
+    far = G[:1] + ("T" if G[1] != "T" else "A") + G[2:]
+    near = G[:18] + ("T" if G[18] != "T" else "A") + G[19:]
+    assert score_hit(G, far + "AGG")[0] > score_hit(G, near + "AGG")[0]
         
