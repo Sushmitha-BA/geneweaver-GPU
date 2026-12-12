@@ -28,3 +28,27 @@ CUDA GPU execution was not active during this test. GPU performance must be meas
 - The benchmark used the Numba CPU backend.
 - GPU performance has not been measured in this run.
 - The benchmark uses generated mock genome data.
+## 6. NVIDIA Tesla T4 GPU Benchmark
+
+- Platform: Google Colab
+- GPU: NVIDIA Tesla T4
+- CUDA backend: cuda-gpu
+- Genome size: 500,000 bases
+
+| Measurement | Result |
+|---|---:|
+| CPU baseline | 0.0714 seconds |
+| CUDA GPU | 0.0063 seconds |
+| Measured speedup | 11.2x |
+| Hit matching | True |
+
+### GPU Test Results
+- GPU Available: True
+- Active Backend: cuda-gpu
+- Test command: python -m pytest -q
+- Result: 8 passed
+
+### Conclusion
+The GeneWeaver CUDA implementation executed successfully on an NVIDIA Tesla T4 GPU. It achieved a measured 11.2x speedup over the CPU baseline for this benchmark, with matching hit results.
+
+Performance may vary depending on hardware and workload size.
