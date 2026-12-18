@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import database
 from .config import UPLOAD_DIR, MAX_UPLOAD_MB
 from .sequence_utils import encode, decode, rc_encoded
-from .parser import iter_chunks, genome_stats
+from .parser import iter_chunks, genome_stats, validate_fasta
 from .gpu_kernel import scan_chunk, active_backend
 
 
@@ -60,7 +60,10 @@ async def analyze_genome(
             detail="Guide RNA must contain exactly 20 A, C, G or T bases."
         )
 
-    if not genome.filename or Path(genome.filename).suffix.lower() not in (".fa", ".fasta"):
+    if (
+        not genome.filename
+        or Path(genome.filename).suffix.lower() not in (".fa", ".fasta")
+    ):
         raise HTTPException(
             status_code=400,
             detail="Please upload a .fa or .fasta file."
@@ -75,10 +78,16 @@ async def analyze_genome(
     content = await genome.read()
 
     if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is empty."
+        )
 
     if len(content) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File exceeds the upload limit.")
+        raise HTTPException(
+            status_code=413,
+            detail="File exceeds the upload limit."
+        )
 
     filename = f"{uuid.uuid4().hex}_{Path(genome.filename).name}"
     file_path = UPLOAD_DIR / filename
@@ -94,33 +103,42 @@ async def analyze_genome(
             progress=0
         )
 
-        record_count, total_bases = genome_stats(file_path)
+        # Validate the uploaded FASTA file.
+        validate_fasta(file_path)
 
-        if record_count == 0:
-            raise ValueError("No FASTA records were found in the uploaded file.")
+        # Get genome statistics.
+        record_count, total_bases = genome_stats(file_path)
 
         guide_array = encode(guide)
         rows = []
         seen = set()
 
         for record, offset, chunk in iter_chunks(file_path):
+
             # Scan the forward strand.
-            for index, mismatches in scan_chunk(chunk, guide_array, max_mm):
+            for index, mismatches in scan_chunk(
+                chunk, guide_array, max_mm
+            ):
                 position = offset + index
                 key = (record, position, "+")
 
                 if key in seen:
                     continue
+
                 seen.add(key)
 
                 site = decode(chunk[index:index + 23])
+
                 mismatch_positions = [
                     str(i + 1)
                     for i in range(20)
                     if site[i] != guide[i]
                 ]
 
-                score = round((20 - mismatches) / 20 * 100, 2)
+                score = round(
+                    (20 - mismatches) / 20 * 100, 2
+                )
+
                 severity = (
                     "high" if mismatches <= 1
                     else "medium" if mismatches <= 3
@@ -132,7 +150,7 @@ async def analyze_genome(
                     score, severity, ",".join(mismatch_positions)
                 ))
 
-            # Scan the reverse strand using the reverse-complemented chunk.
+            # Scan the reverse strand.
             reverse_chunk = rc_encoded(chunk)
 
             for index, mismatches in scan_chunk(
@@ -143,16 +161,21 @@ async def analyze_genome(
 
                 if key in seen:
                     continue
+
                 seen.add(key)
 
                 site = decode(reverse_chunk[index:index + 23])
+
                 mismatch_positions = [
                     str(i + 1)
                     for i in range(20)
                     if site[i] != guide[i]
                 ]
 
-                score = round((20 - mismatches) / 20 * 100, 2)
+                score = round(
+                    (20 - mismatches) / 20 * 100, 2
+                )
+
                 severity = (
                     "high" if mismatches <= 1
                     else "medium" if mismatches <= 3
@@ -191,7 +214,20 @@ async def analyze_genome(
             status="failed",
             error=str(exc)
         )
-        raise HTTPException(status_code=500, detail=str(exc))
+
+        if isinstance(exc, HTTPException):
+            raise exc
+
+        if isinstance(exc, ValueError):
+            raise HTTPException(
+                status_code=400,
+                detail=str(exc)
+            )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Genome analysis failed. Please check the server logs."
+        )
 
 
 @app.get("/api/jobs")
@@ -204,7 +240,10 @@ def job_details(job_id: int):
     job = database.get_job(job_id)
 
     if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found."
+        )
 
     return job
 
@@ -214,7 +253,10 @@ def job_results(job_id: int):
     job = database.get_job(job_id)
 
     if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found."
+        )
 
     return {
         "job": job,
